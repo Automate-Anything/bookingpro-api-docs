@@ -1864,7 +1864,7 @@ components:
         id: { type: string, format: uuid }
         contact_id: { type: string, format: uuid }
         location_id: { type: string, format: uuid }
-        check_in_method: { type: string }
+        check_in_method: { type: string, description: "How the member checked in: qr, code, fob, face, fingerprint, phone_lookup, email_lookup, staff_search, door (a door reader), or phone_face (from their own phone, with their face)." }
         checked_in_at: { type: string, format: date-time }
         checked_out_at: { type: string, format: date-time, nullable: true }
 
