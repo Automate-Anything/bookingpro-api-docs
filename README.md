@@ -134,6 +134,7 @@ Every endpoint in `v1`, derived from [`openapi.yaml`](./openapi.yaml):
 | POST | `/bookings` | Create a booking |
 | GET | `/bookings/{id}` | Retrieve a booking |
 | POST | `/bookings/{id}/cancel` | Cancel a booking |
+| POST | `/bookings/cancel-by-phone` | Find and cancel a caller's appointment by phone |
 | POST | `/bookings/{id}/reschedule` | Reschedule a booking |
 | GET | `/gift-cards` | List gift cards |
 | GET | `/gift-cards/{id}` | Retrieve a gift card |

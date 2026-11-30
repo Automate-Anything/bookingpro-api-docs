@@ -614,6 +614,84 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
+  /bookings/cancel-by-phone:
+    post:
+      operationId: cancelBookingByPhone
+      tags: [Bookings]
+      summary: Find and cancel a caller's appointment by phone
+      description: >
+        Built for phone and voice AI agents (some voice platforms can only send
+        POST). Send the caller's number and what they said: the day, and when they
+        have more than one appointment that day, the time or the service. The
+        server finds that client's upcoming appointments (any stored phone format;
+        everyone with that number) in this key's locations, and cancels ONLY when
+        exactly one appointment fits. Anything else cancels nothing and says why.
+
+        Matching: `date` is the calendar day in the appointment location's own
+        timezone. Every filter you send must fit: with `time`, the appointment must
+        start at that minute; with `service`, its services must contain what the
+        caller said (case, accents and punctuation ignored, so "cut in" finds
+        "Cut-In"). No `date` means `date_required`: nothing is cancelled.
+
+        `message` is one plain English sentence the agent can read to the caller,
+        for example "You have a Cut-In with Ana on Tuesday, December 22 at 12 PM."
+        `upcoming` always lists the caller's upcoming appointments, soonest first.
+
+        `dry_run: true` answers exactly the same without cancelling (result `match`
+        instead of `cancelled`) and needs only `read:bookings`, so the agent can
+        confirm with the caller first, or just list their appointments by sending
+        only `phone`. A real cancel needs `write:bookings` and works exactly like
+        `POST /bookings/{id}/cancel` (Cancelled status, notifications, calendar,
+        `booking.cancelled` webhook, deposit becomes store credit). Calling it
+        again for the same appointment answers `already_cancelled`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, description: "The caller's number, any format with the full number (e.g. +16785550123 or 6785550123).", example: "+16785550123" }
+                date: { type: string, format: date, description: "The day of the appointment, YYYY-MM-DD, in the location's timezone.", example: "2026-12-22" }
+                time: { type: string, description: "Optional start time: 24-hour (14:00) or with AM/PM (2:30 PM). Without AM/PM it is read as 24-hour.", example: "12:00 PM" }
+                service: { type: string, description: "Optional: the service the caller named, as they said it.", example: "cut in" }
+                dry_run: { type: boolean, default: false, description: "true = find only, cancel nothing." }
+                reason: { type: string, description: "Optional cancellation reason stored on the booking. Default: Cancelled by phone." }
+            example:
+              phone: "+16785550123"
+              date: "2026-12-22"
+              time: "12 PM"
+      responses:
+        "200":
+          description: >
+            What happened. Check `result`; only `cancelled` changed anything.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PhoneCancelResponse" }
+              example:
+                result: cancelled
+                message: Your Cut-In on Tuesday, December 22 at 12 PM has been cancelled.
+                dry_run: false
+                cancelled_booking: &phoneCancelExample
+                  id: "8d2b1f4e-7c3a-4e0b-9a51-2f6d8c9e1b07"
+                  start: "2026-12-22T17:00:00Z"
+                  date: "2026-12-22"
+                  time: "12 PM"
+                  day: "Tuesday, December 22"
+                  timezone: America/New_York
+                  service: Cut-In
+                  stylist: Ana
+                  location_id: "33cbb308-1b2c-4d5e-8f90-a1b2c3d4e5f6"
+                  location_name: Main Street
+                  status: cancelled
+                matched_booking: *phoneCancelExample
+                matches: []
+                upcoming: []
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /bookings/{id}/reschedule:
     post:
       operationId: rescheduleBooking
@@ -1675,6 +1753,42 @@ components:
         email: { type: string }
         online_booking_blocked: { type: boolean, description: "Turn Can't book online on (true) or off (false) for this customer." }
 
+    PhoneBookingItem:
+      type: object
+      description: One appointment, as the caller hears it.
+      properties:
+        id: { type: string, format: uuid }
+        start: { type: string, format: date-time, description: Start (UTC). }
+        date: { type: string, format: date, description: "The day in the location's timezone." }
+        time: { type: string, description: "Start time in the location's timezone, e.g. 12 PM or 2:30 PM." }
+        day: { type: string, description: "e.g. Tuesday, December 22." }
+        timezone: { type: string, description: "The location's timezone." }
+        service: { type: string, nullable: true, description: "Every service on the visit, e.g. Cut and Color." }
+        stylist: { type: string, nullable: true, description: "The staff member's first name." }
+        location_id: { type: string, format: uuid }
+        location_name: { type: string, nullable: true }
+        status: { type: string, description: Same enum as Booking.status. }
+    PhoneCancelResponse:
+      type: object
+      properties:
+        result:
+          type: string
+          enum: [cancelled, match, no_match, multiple, none, date_required, already_cancelled, error]
+          description: >
+            cancelled: exactly one fit and it is now cancelled. match (dry_run only): exactly
+            one fits, nothing cancelled. no_match: nothing upcoming fits the date (and time or
+            service). multiple: more than one fits, nothing cancelled; ask which (they are in
+            `matches`). none: no upcoming appointments for this phone. date_required: no date
+            sent, nothing cancelled. already_cancelled: the one that fits was already
+            cancelled. error: the business's settings refused the cancel; the team must do it
+            (`error_code` says why).
+        message: { type: string, description: One plain English sentence to read to the caller. }
+        dry_run: { type: boolean }
+        cancelled_booking: { allOf: [{ $ref: "#/components/schemas/PhoneBookingItem" }], nullable: true, description: "Set only when result is cancelled." }
+        matched_booking: { allOf: [{ $ref: "#/components/schemas/PhoneBookingItem" }], nullable: true, description: "The one appointment that fit (cancelled, match, already_cancelled, error)." }
+        matches: { type: array, items: { $ref: "#/components/schemas/PhoneBookingItem" }, description: "When result is multiple: the ones that fit." }
+        upcoming: { type: array, items: { $ref: "#/components/schemas/PhoneBookingItem" }, description: "The caller's upcoming, not cancelled appointments, soonest first." }
+        error_code: { type: string, description: "Only when result is error." }
     Booking:
       type: object
       properties:
