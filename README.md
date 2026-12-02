@@ -63,6 +63,8 @@ A request that needs a scope the key does not have returns `403 insufficient_sco
 | `checkin:members` | Resolve and check in members (kiosk, turnstile, biometric device) |
 | `read:classes` | Read the class timetable and rosters (gyms and studios) |
 | `write:classes` | Book, cancel and check in class spots |
+| `read:waitlist` | Read the appointment waitlist |
+| `write:waitlist` | Add customers to the appointment waitlist and take them off |
 | `read:webhooks` | List webhook endpoints and their delivery log |
 | `write:webhooks` | Register and delete webhook endpoints, rotate their signing secret |
 | `read:reviews` | Read published reviews |
@@ -151,6 +153,9 @@ Every endpoint in `v1`, derived from [`openapi.yaml`](./openapi.yaml):
 | POST | `/classes/{id}/book` | Book a contact into a class |
 | POST | `/classes/{id}/cancel` | Cancel a contact's spot |
 | POST | `/classes/{id}/check-in` | Check a booked contact in |
+| GET | `/waitlist` | List waitlist entries |
+| POST | `/waitlist` | Add a customer to the waitlist |
+| POST | `/waitlist/{id}/cancel` | Take a customer off the waitlist |
 | GET | `/webhooks` | List webhook endpoints |
 | POST | `/webhooks` | Register a webhook endpoint |
 | GET | `/webhooks/{id}` | Get a webhook endpoint |

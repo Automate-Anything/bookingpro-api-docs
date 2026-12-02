@@ -65,6 +65,7 @@ the account owner to mint a key with exactly the scopes your integration needs.
 | Memberships | `read:memberships` |
 | Members | `checkin:members (resolve/check-in), read:memberships (visit history)` |
 | Classes | `read:classes (read), write:classes (book/cancel/check-in)` |
+| Waitlist | `read:waitlist (read), write:waitlist (add/cancel)` |
 | Webhooks | `read:webhooks (read), write:webhooks (create/delete/rotate secret)` |
 | Reviews | `read:reviews` |
 | Reward Points | `read:loyalty` |
@@ -119,6 +120,9 @@ interactive playground at https://developers.bookingpro.ai.
 | POST | `/classes/{id}/book` | Book a contact into a class |
 | POST | `/classes/{id}/cancel` | Cancel a contact's spot |
 | POST | `/classes/{id}/check-in` | Check a booked contact in |
+| GET | `/waitlist` | List waitlist entries |
+| POST | `/waitlist` | Add a customer to the waitlist |
+| POST | `/waitlist/{id}/cancel` | Take a customer off the waitlist |
 | GET | `/webhooks` | List webhook endpoints |
 | POST | `/webhooks` | Register a webhook endpoint |
 | GET | `/webhooks/{id}` | Get a webhook endpoint |

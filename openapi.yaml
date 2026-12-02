@@ -46,6 +46,8 @@ tags:
     description: The business's own published customer reviews (star ratings, comments, the business's reply).
   - name: Reward Points
     description: A customer's reward points (loyalty) balance per location, and the points history.
+  - name: Waitlist
+    description: The appointment waitlist. When the day a customer wants is full, add them; they are texted the moment a matching opening appears.
   - name: Webhooks
     description: Outbound event subscriptions. Register an https URL and receive signed booking, payment and contact events.
 
@@ -1281,6 +1283,177 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /waitlist:
+    get:
+      operationId: listWaitlistEntries
+      tags: [Waitlist]
+      summary: List waitlist entries
+      description: >
+        The appointment waitlist at the key's locations, newest first. Filter by
+        customer (`contact_id`), service, location or status. `status=open` returns
+        the entries still waiting (`active`, plus `offered`: an opening was sent to
+        them and they have not answered yet).
+      parameters:
+        - $ref: "#/components/parameters/LocationId"
+        - name: contact_id
+          in: query
+          required: false
+          description: Only this customer's entries.
+          schema: { type: string, format: uuid }
+        - name: service_id
+          in: query
+          required: false
+          description: Only entries for this service (the entry's first service).
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          required: false
+          description: "`open` (still waiting) or one exact status."
+          schema:
+            type: string
+            enum: [open, active, offered, fulfilled, fulfilled_elsewhere, expired, cancelled_by_customer, cancelled_by_staff]
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of waitlist entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/WaitlistEntry" }
+                  next_cursor: { type: string, nullable: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      operationId: createWaitlistEntry
+      tags: [Waitlist]
+      summary: Add a customer to the waitlist
+      description: >
+        When the day (or time) a customer wants is full, put them on the location's
+        appointment waitlist instead. The moment a matching opening appears, Booking
+        Pro texts them a one-tap link to take it, or books it for them when you send
+        `auto_book_ok: true` and the location allows automatic booking. The entry is
+        the same one the booking page's "Join the waitlist" creates.
+
+
+        Name the customer with `contact_id`, or send their `phone` (plus
+        `first_name` / `last_name` / `email` if you have them): an existing contact
+        with that phone is used as it is, otherwise a new contact is created, exactly
+        like `POST /contacts`.
+
+
+        The customer is told they will get a text, so the location must be able to
+        text waitlist customers: when the waitlist is off there, or it has no texting
+        number, or automatic waitlist messages are off, nothing is added and you get
+        `409 waitlist_unavailable` with `error.reasons`. A customer the business
+        blocked from booking online (`online_booking_blocked`) is refused with
+        `422 contact_blocked_online`. Without `date_to` the window is the one day
+        `date_from`; without times it is the whole day (the waitlist only ever offers
+        times the business is open).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WaitlistCreate" }
+            example:
+              location_id: "9b2f6c1e-4a8d-4e3b-9f61-2c7d5a0e8b14"
+              service_id: "5d0a7e3c-1b9f-4c26-8e4d-7a3f2b6c9e01"
+              phone: "+13055550142"
+              first_name: Maria
+              date_from: "2026-12-12"
+              time_from: "12:00"
+              time_to: "18:00"
+      responses:
+        "201":
+          description: The new waitlist entry.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WaitlistEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: >
+            `waitlist_unavailable`: this location cannot run a customer waitlist right
+            now. `error.reasons` says why: `waitlist_disabled` (the waitlist is off),
+            `no_sms_number` (no texting number), `notifications_off` (automatic
+            waitlist messages are off). Nothing was added. The business fixes it in
+            Setup; retrying does not help until then.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error:
+                  type: conflict
+                  code: waitlist_unavailable
+                  message: This location cannot text waitlist customers right now (no texting number, or automatic waitlist messages are off), so a customer cannot be added through the API.
+                  reasons: [no_sms_number]
+                  request_id: req_9f2b7c
+        "422":
+          description: >
+            The request failed validation. Codes include `missing_field`,
+            `invalid_field`, `location_not_found`, `service_not_found`,
+            `contact_not_found`, `contact_has_no_phone`, `technician_not_found`,
+            `contact_blocked_online`, `date_in_past`, and the window checks
+            `invalid_dates`, `date_range_order`, `invalid_times`, `time_range_order`,
+            `invalid_days_of_week`, `invalid_staff`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error:
+                  type: invalid_request
+                  code: time_range_order
+                  message: The latest time must be after the earliest time.
+                  param: time_to
+                  request_id: req_9f2b7c
+
+  /waitlist/{id}/cancel:
+    post:
+      operationId: cancelWaitlistEntry
+      tags: [Waitlist]
+      summary: Take a customer off the waitlist
+      description: >
+        Ends a waiting entry (`active` or `offered`). An opening already sent to the
+        customer is withdrawn, so its link can no longer book them. By default the
+        entry is recorded as cancelled by the customer; send
+        `cancelled_by: "business"` when the business removed them. `notify: true`
+        texts the customer that their waitlist ended. An entry that is no longer
+        waiting answers `409 waitlist_entry_not_active`.
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cancelled_by: { type: string, enum: [customer, business], default: customer }
+                notify: { type: boolean, default: false, description: Text the customer that their waitlist ended. }
+                reason: { type: string, maxLength: 500, description: Stored on the entry for the business. }
+      responses:
+        "200":
+          description: The ended entry.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WaitlistEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`waitlist_entry_not_active`: the entry already ended (booked, expired or cancelled)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
   /webhooks:
     get:
       operationId: listWebhooks
@@ -1448,6 +1621,8 @@ components:
         "checkin:members": "Resolve and check in members (kiosk, turnstile, biometric device)"
         "read:classes": "Read the class timetable and rosters (gyms and studios)"
         "write:classes": "Book, cancel and check in class spots"
+        "read:waitlist": "Read the appointment waitlist"
+        "write:waitlist": "Add customers to the appointment waitlist and take them off"
         "read:webhooks": "List webhook endpoints and their delivery log"
         "write:webhooks": "Register and delete webhook endpoints, rotate their signing secret"
         "read:reviews": "Read published reviews"
@@ -1671,7 +1846,91 @@ components:
               type: array
               description: "Only on `409 slot_unavailable`: up to 3 open slots after the requested time. Empty when none are open in the next two weeks."
               items: { $ref: "#/components/schemas/Slot" }
+            reasons:
+              type: array
+              description: "Only on `409 waitlist_unavailable`: why the location cannot run a customer waitlist (`waitlist_disabled`, `no_sms_number`, `notifications_off`)."
+              items: { type: string }
             request_id: { type: string, description: Quote this when contacting support. }
+
+    WaitlistEntry:
+      type: object
+      description: A customer waiting for an appointment opening at one location.
+      properties:
+        id: { type: string, format: uuid }
+        location_id: { type: string, format: uuid }
+        contact_id: { type: string, format: uuid }
+        service_id: { type: string, format: uuid, description: The (first) service they want. }
+        service_ids:
+          type: array
+          items: { type: string, format: uuid }
+          description: Every service they want in the one visit, first one first.
+        technician_ids:
+          type: array
+          items: { type: string, format: uuid }
+          description: Only openings with these staff members. Empty = anyone.
+        date_from: { type: string, format: date, description: First day of the window (location's calendar). }
+        date_to: { type: string, format: date, description: Last day of the window. }
+        time_from: { type: string, example: "09:00", description: Earliest start, location time (HH:MM). }
+        time_to: { type: string, example: "17:00", description: Latest time, location time (HH:MM). }
+        specific_dates:
+          type: array
+          items: { type: string, format: date }
+          description: Only these days inside the window. Empty = every day of it.
+        days_of_week:
+          type: array
+          items: { type: integer, minimum: 0, maximum: 6 }
+          description: Only these weekdays (0 = Sunday). Empty = every day.
+        duration_minutes: { type: integer, nullable: true, description: The whole visit the opening must fit. Null = the service's own length. }
+        auto_book_ok: { type: boolean, description: Book the first matching opening for them without asking (only when the location allows it). }
+        notes: { type: string, nullable: true }
+        status:
+          type: string
+          enum: [active, offered, fulfilled, fulfilled_elsewhere, expired, cancelled_by_customer, cancelled_by_staff]
+          description: >
+            `active` = waiting; `offered` = an opening was texted to them and they have not
+            answered yet; `fulfilled` = they took an opening (`booking_id`);
+            `fulfilled_elsewhere` = they booked another way; `expired` = the window passed;
+            `cancelled_by_customer` / `cancelled_by_staff` = taken off the list.
+        booking_id: { type: string, format: uuid, nullable: true, description: The booking made from this entry, once fulfilled. }
+        created_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time, nullable: true, description: When it stopped waiting (cancelled or expired). }
+
+    WaitlistCreate:
+      type: object
+      required: [location_id, service_id, date_from]
+      description: Send `contact_id`, or `phone` (required when there is no `contact_id`).
+      properties:
+        location_id: { type: string, format: uuid }
+        service_id: { type: string, format: uuid, description: A service offered at location_id (as GET /services lists it). }
+        additional_service_ids:
+          type: array
+          maxItems: 10
+          items: { type: string, format: uuid }
+          description: More services in the same visit. Only an opening long enough for all of them is offered.
+        contact_id: { type: string, format: uuid, description: An existing contact. They must have a phone number. }
+        phone: { type: string, description: "The customer's mobile number (we text them). Used when there is no contact_id: matched to an existing contact, else a new one is created." }
+        first_name: { type: string, maxLength: 100, description: For a new contact. }
+        last_name: { type: string, maxLength: 100, description: For a new contact. }
+        email: { type: string, format: email, description: For a new contact, and for the confirmation email. }
+        date_from: { type: string, format: date, example: "2026-12-12", description: First day they could come (location's calendar). }
+        date_to: { type: string, format: date, description: Last day they could come. Defaults to date_from. Must not be before today. }
+        time_from: { type: string, default: "00:00", example: "12:00", description: Earliest start, location time (HH:MM). }
+        time_to: { type: string, default: "23:59", example: "18:00", description: Latest time, location time (HH:MM). Must be after time_from. }
+        specific_dates:
+          type: array
+          items: { type: string, format: date }
+          description: Only these days inside the window.
+        days_of_week:
+          type: array
+          items: { type: integer, minimum: 0, maximum: 6 }
+          description: Only these weekdays (0 = Sunday).
+        technician_ids:
+          type: array
+          items: { type: string, format: uuid }
+          description: Only openings with these staff members (each must work at location_id). Omit for anyone.
+        auto_book_ok: { type: boolean, default: false, description: Book the first matching opening without asking. Ignored unless the location allows automatic booking. }
+        notes: { type: string, maxLength: 1000, description: Shown to the business on the entry. }
+        send_confirmation_email: { type: boolean, default: false, description: "Email the customer that they are on the waitlist (from the business's own connected mailbox, when it has one and an email is known)." }
 
     Slot:
       type: object

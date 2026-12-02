@@ -96,5 +96,9 @@ comes back with `"approval_status": "pending"`: it holds the time, but it is a r
 the business still has to approve, and the customer hears from them once it is
 confirmed. Tell your user exactly that, never that it is booked.
 
+When the day they want is full, offer the waitlist instead: `POST /waitlist` puts them
+on it, and they are texted the moment an opening appears (see
+[Waitlist](./waitlist.md)).
+
 That is the whole loop. Explore every endpoint in the
 [API reference](https://developers.bookingpro.ai/docs/api-reference/general/ping), which has an interactive playground.

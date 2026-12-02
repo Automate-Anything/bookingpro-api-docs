@@ -20,6 +20,7 @@ Each key carries a set of scopes chosen when it was minted. A call that needs a 
 | Memberships | `read:memberships` |
 | Members | `checkin:members (resolve/check-in), read:memberships (visit history)` |
 | Classes | `read:classes (read), write:classes (book/cancel/check-in)` |
+| Waitlist | `read:waitlist (read), write:waitlist (add/cancel)` |
 | Webhooks | `read:webhooks (read), write:webhooks (create/delete/rotate secret)` |
 | Reviews | `read:reviews` |
 | Reward Points | `read:loyalty` |
@@ -533,6 +534,62 @@ Request body:
   - `contact_id`: string (required)
 
 Success: `201`
+
+---
+
+## GET /waitlist
+
+Scope: `read:waitlist (read), write:waitlist (add/cancel)`
+
+**List waitlist entries.** The appointment waitlist at the key's locations, newest first. Filter by customer (`contact_id`), service, location or status. `status=open` returns the entries still waiting (`active`, plus `offered`: an opening was sent to them and they have not answered yet).
+
+Parameters:
+- `location_id` (query) - Restrict to a single location. Must be one the key can access.
+- `contact_id` (query) - Only this customer's entries.
+- `service_id` (query) - Only entries for this service (the entry's first service).
+- `status` (query) - `open` (still waiting) or one exact status.
+- `limit` (query)
+- `cursor` (query) - The `next_cursor` from a previous page.
+
+Success: `200`
+
+---
+
+## POST /waitlist
+
+Scope: `read:waitlist (read), write:waitlist (add/cancel)`
+
+**Add a customer to the waitlist.** When the day (or time) a customer wants is full, put them on the location's appointment waitlist instead. The moment a matching opening appears, Booking Pro texts them a one-tap link to take it, or books it for them when you send `auto_book_ok: true` and the location allows automatic booking. The entry is the same one the booking page's "Join the waitlist" creates.
+
+Name the customer with `contact_id`, or send their `phone` (plus `first_name` / `last_name` / `email` if you have them): an existing contact with that phone is used as it is, otherwise a new contact is created, exactly like `POST /contacts`.
+
+The customer is told they will get a text, so the location must be able to text waitlist customers: when the waitlist is off there, or it has no texting number, or automatic waitlist messages are off, nothing is added and you get `409 waitlist_unavailable` with `error.reasons`. A customer the business blocked from booking online (`online_booking_blocked`) is refused with `422 contact_blocked_online`. Without `date_to` the window is the one day `date_from`; without times it is the whole day (the waitlist only ever offers times the business is open).
+
+Parameters:
+- `Idempotency-Key` (header) - A unique key you generate per logical create. Retrying with the same key returns the original result instead of creating a duplicate.
+
+
+Request body:WaitlistCreate
+
+Success: `201`
+
+---
+
+## POST /waitlist/{id}/cancel
+
+Scope: `read:waitlist (read), write:waitlist (add/cancel)`
+
+**Take a customer off the waitlist.** Ends a waiting entry (`active` or `offered`). An opening already sent to the customer is withdrawn, so its link can no longer book them. By default the entry is recorded as cancelled by the customer; send `cancelled_by: "business"` when the business removed them. `notify: true` texts the customer that their waitlist ended. An entry that is no longer waiting answers `409 waitlist_entry_not_active`.
+
+Parameters:
+- `id` (path) (required)
+
+Request body:
+  - `cancelled_by`: string
+  - `notify`: boolean - Text the customer that their waitlist ended.
+  - `reason`: string - Stored on the entry for the business.
+
+Success: `200`
 
 ---
 

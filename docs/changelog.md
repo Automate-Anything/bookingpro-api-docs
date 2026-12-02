@@ -2,6 +2,20 @@
 
 API changes, additions, and deprecations.
 
+## 2026-12-01: Appointment waitlist
+
+Additive. When the day a customer wants is full, put them on the business's
+appointment waitlist, exactly like the booking page's "Join the waitlist"; they are
+texted the moment a matching opening appears. See [Waitlist](./waitlist.md).
+
+- `POST /waitlist` (with `Idempotency-Key`): `contact_id` or `phone`, the service(s),
+  a date window and optional times, staff and weekdays. A location that cannot text
+  waitlist customers answers `409 waitlist_unavailable` with `error.reasons`.
+- `GET /waitlist`: the entries at the key's locations, filtered by `contact_id`,
+  `service_id`, `location_id` or `status` (`open` = still waiting).
+- `POST /waitlist/{id}/cancel`: take a customer off the list (`notify` texts them).
+- New scopes: `read:waitlist`, `write:waitlist`.
+
 ## 2026-11-17: Booking requests, online booking times, class guests and live stream
 
 Additive; nothing changes for a business that does not use these settings.
