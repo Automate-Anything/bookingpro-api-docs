@@ -270,14 +270,14 @@ Success: `200`
 Scope: `read:bookings (read), write:bookings (create/cancel/reschedule)`
 
 **Find and cancel a caller's appointment by phone.** Built for phone and voice AI agents (some voice platforms can only send POST). Send the caller's number and what they said: the day, and when they have more than one appointment that day, the time or the service. The server finds that client's upcoming appointments (any stored phone format; everyone with that number) in this key's locations, and cancels ONLY when exactly one appointment fits. Anything else cancels nothing and says why.
-Matching: `date` is the calendar day in the appointment location's own timezone. Every filter you send must fit: with `time`, the appointment must start at that minute; with `service`, its services must contain what the caller said (case, accents and punctuation ignored, so "cut in" finds "Cut-In"). No `date` means `date_required`: nothing is cancelled.
+Matching: `date` is the calendar day in the appointment location's own timezone. Every filter you send must fit: with `time`, the appointment must start at that minute; with `service`, its services must contain what the caller said (case, accents and punctuation ignored, so "cut in" finds "Cut-In"; words like "my" and "appointment" are skipped, so "my color appointment" finds "Color"). A `time` with no AM/PM between 1:00 and 11:59 ("2:00") matches the morning or the afternoon start, whichever the caller has; if they have both, the answer is `multiple`. No `date` means `date_required`: nothing is cancelled.
 `message` is one plain English sentence the agent can read to the caller, for example "You have a Cut-In with Ana on Tuesday, December 22 at 12 PM." `upcoming` always lists the caller's upcoming appointments, soonest first.
 `dry_run: true` answers exactly the same without cancelling (result `match` instead of `cancelled`) and needs only `read:bookings`, so the agent can confirm with the caller first, or just list their appointments by sending only `phone`. A real cancel needs `write:bookings` and works exactly like `POST /bookings/{id}/cancel` (Cancelled status, notifications, calendar, `booking.cancelled` webhook, deposit becomes store credit). Calling it again for the same appointment answers `already_cancelled`.
 
 Request body:
   - `phone`: string (required) - The caller's number, any format with the full number (e.g. +16785550123 or 6785550123).
   - `date`: string - The day of the appointment, YYYY-MM-DD, in the location's timezone.
-  - `time`: string - Optional start time: 24-hour (14:00) or with AM/PM (2:30 PM). Without AM/PM it is read as 24-hour.
+  - `time`: string - Optional start time: with AM/PM (2:30 PM) or 24-hour (14:00). A bare 2:00 matches 2 AM or 2 PM, whichever the caller has.
   - `service`: string - Optional: the service the caller named, as they said it.
   - `dry_run`: boolean - true = find only, cancel nothing.
   - `reason`: string - Optional cancellation reason stored on the booking. Default: Cancelled by phone.
