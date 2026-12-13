@@ -2,6 +2,24 @@
 
 API changes, additions, and deprecations.
 
+## 2026-12-10: Leads and lead webhooks
+
+Additive. Read and work the business's leads (the Growth list) from your CRM, ad tool or
+website, and get told when a lead comes in or changes status. See [Leads](./leads.md).
+
+- `GET /leads`: the leads at the key's locations, filtered by `location_id`, `status`,
+  `state`, `needs_reply`, `updated_since` or `contact_id`. `GET /leads/{id}` adds the
+  timeline.
+- `POST /leads` (with `Idempotency-Key`): add a lead by `contact_id` or phone / email.
+  Never a duplicate: `result` says `created`, `reopened`, `existing` or `kept`.
+- `PATCH /leads/{id}`: status, owner, follow-up, estimated value, campaign. A key never
+  sets Booked or Purchased (`status_set_by_rules`) and never moves a lead that became a
+  customer (`409 lead_converted`).
+- `POST /leads/{id}/notes`: a note, also saved on the customer as a Sales note.
+- `GET /lead-statuses`: each location's statuses and which a key may set.
+- New webhook events: `lead.created`, `lead.stage_changed` (with `data.lead`).
+- New scopes: `read:leads`, `write:leads`.
+
 ## 2026-12-01: Appointment waitlist
 
 Additive. When the day a customer wants is full, put them on the business's

@@ -24,6 +24,7 @@ Each key carries a set of scopes chosen when it was minted. A call that needs a 
 | Webhooks | `read:webhooks (read), write:webhooks (create/delete/rotate secret)` |
 | Reviews | `read:reviews` |
 | Reward Points | `read:loyalty` |
+| Leads | `read:leads (read), write:leads (add/update/notes)` |
 
 ---
 
@@ -590,6 +591,106 @@ Request body:
   - `reason`: string - Stored on the entry for the business.
 
 Success: `200`
+
+---
+
+## GET /lead-statuses
+
+Scope: `read:leads (read), write:leads (add/update/notes)`
+
+**List lead statuses.** Each location has its own lead statuses (the business can rename them and add its own). This lists them per location, in order, with the `key` you send as `status` and whether a key may set it (`settable`). Statuses whose `state` is `won` (Booked, Purchased) are never settable: they come from real bookings and sales.
+
+Parameters:
+- `location_id` (query) - Restrict to a single location. Must be one the key can access.
+
+Success: `200`
+
+---
+
+## GET /leads
+
+Scope: `read:leads (read), write:leads (add/update/notes)`
+
+**List leads.** The leads at the key's locations (the business's Growth list: everyone who reached out to a location and has not booked or bought, plus the ones who did, which are `won`), most recently changed first. Filter by location, status, state, "needs a reply" or customer. To keep your own system in step, page through `updated_since=<the time your previous sync started>`.
+
+Parameters:
+- `location_id` (query) - Restrict to a single location. Must be one the key can access.
+- `status` (query) - One or more status keys, separated by commas (`new,warm`). See `GET /lead-statuses`.
+- `state` (query) - `open` (still being worked), `won` (became a customer) or `lost` (not interested).
+- `needs_reply` (query) - `true`: only leads who wrote or called and nobody answered yet. `false`: the others.
+- `updated_since` (query) - Only leads changed after this time (ISO 8601).
+- `contact_id` (query) - Only this customer's leads (one per location at most).
+- `limit` (query)
+- `cursor` (query) - The `next_cursor` from a previous page.
+
+Success: `200`
+
+---
+
+## POST /leads
+
+Scope: `read:leads (read), write:leads (add/update/notes)`
+
+**Add a lead.** Adds a person to a location's leads. Name the person with `contact_id`, or send their `phone` and/or `email` (plus `first_name` / `last_name`): an existing contact with that phone or email is used, otherwise a new contact is created, exactly like `POST /contacts`. `location_id` is required unless the key is limited to one location.
+
+A person has at most one open lead per location, so this never makes a duplicate. `result` says what happened: `created` (201, a new lead), `reopened` (201, a Not interested lead came back in the status you asked, with its history; `previous_status` says where it was), `existing` (200, they already have an open lead there: it is returned unchanged, use `PATCH /leads/{id}` to change it) or `kept` (200, they already became a customer there, or texted STOP: the lead is returned unchanged, because what really happened wins). The other fields (owner, follow-up, value, campaign, note) apply to a created or reopened lead only.
+
+A new or reopened lead fires the `lead.created` / `lead.stage_changed` webhooks and the business's own lead automations, like a lead from any other channel. Send an `Idempotency-Key` so a retry never adds twice.
+
+Parameters:
+- `Idempotency-Key` (header) - A unique key you generate per logical create. Retrying with the same key returns the original result instead of creating a duplicate.
+
+
+Request body:LeadCreate
+
+Success: `200`
+
+---
+
+## GET /leads/{id}
+
+Scope: `read:leads (read), write:leads (add/update/notes)`
+
+**Retrieve a lead.** One lead with its timeline (newest first, the latest 200 entries): every status change, owner change, follow-up, note, message and answer, and who did it (`by.type`: `person`, `system` or `api`).
+
+Parameters:
+- `id` (path) (required)
+
+Success: `200`
+
+---
+
+## PATCH /leads/{id}
+
+Scope: `read:leads (read), write:leads (add/update/notes)`
+
+**Update a lead.** Change a lead's status, owner, follow-up, estimated value or campaign. Send only the fields you change; everything in one request is saved together or not at all. A key may move a lead between the working statuses and to a `lost` status (Not interested); it may never set a `won` status (Booked, Purchased), and it may not move a lead that already became a customer (`409 lead_converted`): those follow real bookings and sales. A status change fires the `lead.stage_changed` webhook and the business's lead automations. The answer is the lead as `GET /leads/{id}` returns it, plus `changed` (what was written; a status, owner or value that was already set is not a change).
+
+Parameters:
+- `id` (path) (required)
+
+Request body:LeadUpdate
+
+Success: `200`
+
+---
+
+## POST /leads/{id}/notes
+
+Scope: `read:leads (read), write:leads (add/update/notes)`
+
+**Add a note to a lead.** Adds a note to the lead. It is also saved on the customer's profile as a Sales note, the same as a note the team writes on a lead. `author_name` is the name shown on it (defaults to your API key's name). Send an `Idempotency-Key` so a retry never adds the note twice.
+
+Parameters:
+- `id` (path) (required)
+- `Idempotency-Key` (header) - A unique key you generate per logical create. Retrying with the same key returns the original result instead of creating a duplicate.
+
+
+Request body:
+  - `note`: string (required)
+  - `author_name`: string - Shown as the note's author. Defaults to the API key's name.
+
+Success: `201`
 
 ---
 

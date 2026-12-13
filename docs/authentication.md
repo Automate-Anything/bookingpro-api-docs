@@ -40,13 +40,15 @@ returns `403 insufficient_scope`. Grant only what an integration needs.
 | `write:webhooks` | Register and delete webhook endpoints, rotate their signing secret |
 | `read:reviews` | Read published reviews |
 | `read:loyalty` | Read reward points |
+| `read:leads` | Read leads (the Growth list) and each location's lead statuses |
+| `write:leads` | Add leads, change their status (never Booked or Purchased), owner, follow-up, value and campaign, and add notes |
 
 ## Locations
 
 A key is scoped to specific locations, or to **all** locations in the company (an
 explicit choice at mint time). Everything that belongs to a location (availability,
 services, bookings, gift cards, packages, membership plans, a contact's memberships and
-their check-ins, classes, waitlist entries, published reviews, reward points, and webhook endpoints) is confined to the key's locations: a
+their check-ins, classes, waitlist entries, leads, published reviews, reward points, and webhook endpoints) is confined to the key's locations: a
 location-limited key never sees or changes another location's records, and a record of
 another location answers `404`, exactly like one that does not exist. Records that
 belong to no single location (company-wide) are visible only to an all-locations key.

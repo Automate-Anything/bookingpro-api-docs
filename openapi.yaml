@@ -48,8 +48,10 @@ tags:
     description: A customer's reward points (loyalty) balance per location, and the points history.
   - name: Waitlist
     description: The appointment waitlist. When the day a customer wants is full, add them; they are texted the moment a matching opening appears.
+  - name: Leads
+    description: The business's leads (the Growth list), per location. Read them, add one, change status, owner, follow-up, value and campaign, add notes.
   - name: Webhooks
-    description: Outbound event subscriptions. Register an https URL and receive signed booking, payment and contact events.
+    description: Outbound event subscriptions. Register an https URL and receive signed booking, payment, contact and lead events.
 
 security:
   - ApiKeyAuth: []
@@ -1467,6 +1469,277 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
+  /lead-statuses:
+    get:
+      operationId: listLeadStatuses
+      tags: [Leads]
+      summary: List lead statuses
+      description: >
+        Each location has its own lead statuses (the business can rename them and add
+        its own). This lists them per location, in order, with the `key` you send as
+        `status` and whether a key may set it (`settable`). Statuses whose `state` is
+        `won` (Booked, Purchased) are never settable: they come from real bookings and
+        sales.
+      parameters:
+        - $ref: "#/components/parameters/LocationId"
+      responses:
+        "200":
+          description: The statuses of each location the key can use.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/LocationLeadStatuses" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /leads:
+    get:
+      operationId: listLeads
+      tags: [Leads]
+      summary: List leads
+      description: >
+        The leads at the key's locations (the business's Growth list: everyone who
+        reached out to a location and has not booked or bought, plus the ones who
+        did, which are `won`), most recently changed first. Filter by location,
+        status, state, "needs a reply" or customer. To keep your own system in step,
+        page through `updated_since=<the time your previous sync started>`.
+      parameters:
+        - $ref: "#/components/parameters/LocationId"
+        - name: status
+          in: query
+          required: false
+          description: One or more status keys, separated by commas (`new,warm`). See `GET /lead-statuses`.
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          description: "`open` (still being worked), `won` (became a customer) or `lost` (not interested)."
+          schema: { type: string, enum: [open, won, lost] }
+        - name: needs_reply
+          in: query
+          required: false
+          description: "`true`: only leads who wrote or called and nobody answered yet. `false`: the others."
+          schema: { type: boolean }
+        - name: updated_since
+          in: query
+          required: false
+          description: Only leads changed after this time (ISO 8601).
+          schema: { type: string, format: date-time }
+        - name: contact_id
+          in: query
+          required: false
+          description: Only this customer's leads (one per location at most).
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of leads.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Lead" }
+                  next_cursor: { type: string, nullable: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/LeadsUnavailable" }
+    post:
+      operationId: createLead
+      tags: [Leads]
+      summary: Add a lead
+      description: >
+        Adds a person to a location's leads. Name the person with `contact_id`, or
+        send their `phone` and/or `email` (plus `first_name` / `last_name`): an
+        existing contact with that phone or email is used, otherwise a new contact is
+        created, exactly like `POST /contacts`. `location_id` is required unless the
+        key is limited to one location.
+
+
+        A person has at most one open lead per location, so this never makes a
+        duplicate. `result` says what happened: `created` (201, a new lead),
+        `reopened` (201, a Not interested lead came back in the status you asked,
+        with its history; `previous_status` says where it was), `existing` (200, they
+        already have an open lead there: it is returned unchanged, use
+        `PATCH /leads/{id}` to change it) or `kept` (200, they already became a
+        customer there, or texted STOP: the lead is returned unchanged, because what
+        really happened wins). The other fields (owner, follow-up, value, campaign,
+        note) apply to a created or reopened lead only.
+
+
+        A new or reopened lead fires the `lead.created` / `lead.stage_changed`
+        webhooks and the business's own lead automations, like a lead from any
+        other channel. Send an `Idempotency-Key` so a retry never adds twice.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadCreate" }
+            example:
+              location_id: "9b2f6c1e-4a8d-4e3b-9f61-2c7d5a0e8b14"
+              first_name: Maria
+              last_name: Lopez
+              phone: "+13055550142"
+              custom_campaign: Facebook spring promo
+              note: "Asked about laser hair removal, prefers evenings."
+      responses:
+        "200":
+          description: "`existing` or `kept`: the person already had a lead there; it is returned unchanged."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadCreateResult" }
+        "201":
+          description: "`created` or `reopened`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadCreateResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`leads_not_available`: the business has no leads list set up yet. Nothing was added."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: >
+            The request failed validation. Codes include `missing_field`, `invalid_field`,
+            `unknown_field`, `invalid_location`, `contact_not_found`, `invalid_status`,
+            `status_set_by_rules` (Booked and Purchased are never set by a key),
+            `owner_not_found`, `owner_no_access`, `campaign_not_found`, `currency_mismatch`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error:
+                  type: invalid_request
+                  code: status_set_by_rules
+                  message: Booked and Purchased are set by real bookings and sales, not through the API. Book the appointment (POST /bookings) and the lead moves by itself.
+                  param: status
+                  request_id: req_9f2b7c
+        "503": { $ref: "#/components/responses/LeadsUnavailable" }
+
+  /leads/{id}:
+    get:
+      operationId: getLead
+      tags: [Leads]
+      summary: Retrieve a lead
+      description: >
+        One lead with its timeline (newest first, the latest 200 entries): every
+        status change, owner change, follow-up, note, message and answer, and who did
+        it (`by.type`: `person`, `system` or `api`).
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: The lead.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/LeadsUnavailable" }
+    patch:
+      operationId: updateLead
+      tags: [Leads]
+      summary: Update a lead
+      description: >
+        Change a lead's status, owner, follow-up, estimated value or campaign. Send
+        only the fields you change; everything in one request is saved together or
+        not at all. A key may move a lead between the working statuses and to a
+        `lost` status (Not interested); it may never set a `won` status (Booked,
+        Purchased), and it may not move a lead that already became a customer
+        (`409 lead_converted`): those follow real bookings and sales. A status change
+        fires the `lead.stage_changed` webhook and the business's lead automations.
+        The answer is the lead as `GET /leads/{id}` returns it, plus `changed` (what
+        was written; a status, owner or value that was already set is not a change).
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadUpdate" }
+            example:
+              status: warm
+              follow_up_at: "2026-12-14T15:00:00Z"
+              follow_up_note: Call back about the evening slots
+      responses:
+        "200":
+          description: The updated lead.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/LeadDetail"
+                  - type: object
+                    properties:
+                      changed:
+                        type: array
+                        items: { type: string, enum: [status, owner_user_id, follow_up, value_cents, campaign] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`lead_converted`: the lead became a customer (Booked or Purchased); its status follows their bookings and sales. Nothing was changed."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: >
+            The request failed validation. Codes include `no_fields`, `unknown_field`,
+            `invalid_field`, `missing_field`, `invalid_status`, `status_set_by_rules`,
+            `owner_not_found`, `owner_no_access`, `campaign_not_found`, `currency_mismatch`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/LeadsUnavailable" }
+
+  /leads/{id}/notes:
+    post:
+      operationId: addLeadNote
+      tags: [Leads]
+      summary: Add a note to a lead
+      description: >
+        Adds a note to the lead. It is also saved on the customer's profile as a
+        Sales note, the same as a note the team writes on a lead. `author_name` is
+        the name shown on it (defaults to your API key's name). Send an
+        `Idempotency-Key` so a retry never adds the note twice.
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, maxLength: 5000 }
+                author_name: { type: string, description: "Shown as the note's author. Defaults to the API key's name." }
+      responses:
+        "201":
+          description: The note.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadNote" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/LeadsUnavailable" }
+
   /webhooks:
     get:
       operationId: listWebhooks
@@ -1520,7 +1793,7 @@ paths:
                   description: 'Events to receive, or ["*"] for all.'
                   items:
                     type: string
-                    enum: [booking.created, booking.cancelled, booking.rescheduled, booking.completed, booking.no_show, booking.checked_in, booking.confirmed, payment.received, payment.refunded, contact.created, "*"]
+                    enum: [booking.created, booking.cancelled, booking.rescheduled, booking.completed, booking.no_show, booking.checked_in, booking.confirmed, payment.received, payment.refunded, contact.created, lead.created, lead.stage_changed, "*"]
                 description: { type: string, nullable: true }
       responses:
         "201":
@@ -1640,6 +1913,8 @@ components:
         "write:webhooks": "Register and delete webhook endpoints, rotate their signing secret"
         "read:reviews": "Read published reviews"
         "read:loyalty": "Read reward points"
+        "read:leads": "Read leads (the Growth list) and each location's lead statuses"
+        "write:leads": "Add leads, change their status (never Booked or Purchased), owner, follow-up, value and campaign, and add notes"
 
   parameters:
     PathId:
@@ -1752,6 +2027,13 @@ components:
               code: availability_unavailable
               message: Availability could not be loaded right now. Nothing is wrong with your request; please retry shortly.
               request_id: req_9f2b7c
+    LeadsUnavailable:
+      description: >
+        `leads_unavailable`: leads could not be read or changed right now on our side.
+        Nothing was changed and our team has been notified.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     ValidationError:
       description: The request body or query failed validation (including an id that is not a UUID, `invalid_id` / `invalid_field`).
       content:
@@ -2264,6 +2546,181 @@ components:
         checked_in_at: { type: string, format: date-time }
         checked_out_at: { type: string, format: date-time, nullable: true }
 
+    LeadStatus:
+      type: object
+      properties:
+        key: { type: string, example: warm, description: What you send as `status`. }
+        name: { type: string, example: Warm Lead, description: The business's own name for it. }
+        state: { type: string, enum: [open, won, lost], description: "`open` = still being worked, `won` = became a customer (Booked, Purchased), `lost` = Not interested." }
+        is_default: { type: boolean }
+        settable: { type: boolean, description: "Whether a key may set it. `won` statuses are never settable: they come from real bookings and sales." }
+
+    LocationLeadStatuses:
+      type: object
+      properties:
+        location_id: { type: string, format: uuid }
+        location_name: { type: string }
+        statuses:
+          type: array
+          items: { $ref: "#/components/schemas/LeadStatus" }
+
+    Lead:
+      type: object
+      description: >
+        One person's lead at one location (a person has at most one open lead per
+        location). Money is integer minor units (cents) of `currency`, the location's
+        currency.
+      properties:
+        id: { type: string, format: uuid }
+        location_id: { type: string, format: uuid }
+        location_name: { type: string, nullable: true }
+        contact:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            first_name: { type: string, nullable: true }
+            last_name: { type: string, nullable: true }
+            name: { type: string, nullable: true }
+            phone: { type: string, nullable: true, description: E.164. }
+            email: { type: string, nullable: true }
+        status: { type: string, example: warm, description: "The status key (see `GET /lead-statuses`). Standard keys: new, replied, warm, cold, lost (Not interested), booked, won (Purchased)." }
+        status_name: { type: string, nullable: true, example: Warm Lead, description: The business's own name for the status. }
+        state: { type: string, enum: [open, won, lost] }
+        source: { type: string, example: inbound_sms, description: "How the lead came in (inbound_sms, inbound_whatsapp, inbound_call, webchat, website, booking, manual, import, api, ...)." }
+        owner:
+          type: object
+          nullable: true
+          description: The team member working this lead.
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, nullable: true }
+        value_cents: { type: integer, nullable: true, description: The estimated value someone typed (an estimate, not revenue). }
+        currency: { type: string, example: USD, description: Uppercase ISO 4217 code of `value_cents` (the location's currency). }
+        campaign:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, nullable: true }
+        custom_campaign: { type: string, nullable: true, description: A campaign name typed in when it is not one of the business's campaigns. }
+        follow_up:
+          type: object
+          nullable: true
+          description: The next follow-up (null when none was ever set).
+          properties:
+            at: { type: string, format: date-time, nullable: true }
+            note: { type: string, nullable: true }
+            done_at: { type: string, format: date-time, nullable: true }
+            set_by: { type: string, enum: [person, auto], description: "`auto` = the business's automatic follow-ups set it." }
+        needs_reply: { type: boolean, description: "True when the lead is open, they wrote or called, and nobody answered yet (the Growth screen's Needs a reply)." }
+        last_inbound:
+          type: object
+          nullable: true
+          description: Their latest message or call to the business.
+          properties:
+            message: { type: string, nullable: true, description: The text (null for a call or a message with no text). }
+            at: { type: string, format: date-time }
+            channel: { type: string, nullable: true, example: sms }
+            location_id: { type: string, format: uuid, nullable: true }
+        first_reply_at: { type: string, format: date-time, nullable: true }
+        last_reply_at: { type: string, format: date-time, nullable: true }
+        last_note: { type: string, nullable: true }
+        last_note_at: { type: string, format: date-time, nullable: true }
+        lost_reason: { type: string, nullable: true }
+        booked_at: { type: string, format: date-time, nullable: true }
+        purchased_at: { type: string, format: date-time, nullable: true }
+        converted_location_id: { type: string, format: uuid, nullable: true, description: The location where they became a customer. }
+        status_changed_at: { type: string, format: date-time }
+        last_activity_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time, description: When they first reached this location (or when the lead was added). }
+        updated_at: { type: string, format: date-time }
+
+    LeadTimelineItem:
+      type: object
+      description: One entry of a lead's history. Fields that do not apply are left out.
+      properties:
+        type: { type: string, example: stage_changed, description: "created, stage_changed, touch (they wrote or called), reply (we answered), assigned, next_action, next_action_done, note, campaign." }
+        at: { type: string, format: date-time }
+        channel: { type: string }
+        from_status: { type: string }
+        to_status: { type: string }
+        by:
+          type: object
+          properties:
+            type: { type: string, enum: [person, system, api] }
+            user_id: { type: string, format: uuid, description: "`person` only." }
+            name: { type: string, description: "The person, or the API key's name." }
+        cause: { type: string, example: sms.received, description: What the system reacted to (for a system change). }
+        message: { type: string }
+        note: { type: string }
+        reason: { type: string }
+        follow_up_at: { type: string, format: date-time }
+        owner_user_id: { type: string, format: uuid }
+        campaign_id: { type: string, format: uuid }
+        custom_campaign: { type: string }
+        source: { type: string }
+
+    LeadDetail:
+      allOf:
+        - $ref: "#/components/schemas/Lead"
+        - type: object
+          properties:
+            timeline:
+              type: array
+              items: { $ref: "#/components/schemas/LeadTimelineItem" }
+
+    LeadCreateResult:
+      allOf:
+        - $ref: "#/components/schemas/LeadDetail"
+        - type: object
+          properties:
+            result: { type: string, enum: [created, reopened, existing, kept] }
+            previous_status: { type: string, description: "`reopened` only: the status it came back from." }
+
+    LeadCreate:
+      type: object
+      description: Name the person with `contact_id`, or with `phone` and/or `email`.
+      properties:
+        location_id: { type: string, format: uuid, description: Required unless the key is limited to one location. }
+        contact_id: { type: string, format: uuid }
+        first_name: { type: string }
+        last_name: { type: string }
+        phone: { type: string, description: Any format; normalized to E.164. }
+        email: { type: string }
+        status: { type: string, default: new, description: "A settable status key (`GET /lead-statuses`)." }
+        owner_user_id: { type: string, format: uuid, description: A team member who works at the location. }
+        follow_up_at: { type: string, format: date-time }
+        follow_up_note: { type: string }
+        value_cents: { type: integer, minimum: 0 }
+        currency: { type: string, description: "Optional check: must be the location's currency." }
+        campaign_id: { type: string, format: uuid }
+        custom_campaign: { type: string }
+        note: { type: string, maxLength: 5000, description: Saved on the lead and on the customer as a Sales note. }
+        note_author: { type: string, description: "Shown as the note's author. Defaults to the API key's name." }
+
+    LeadUpdate:
+      type: object
+      properties:
+        status: { type: string, description: "A settable status key (`GET /lead-statuses`). Never a `won` status." }
+        lost_reason: { type: string, description: With a change to a `lost` status (Not interested). }
+        owner_user_id: { type: string, format: uuid, nullable: true, description: A team member who works at the lead's location; null clears the owner. }
+        follow_up_at: { type: string, format: date-time, nullable: true, description: The next follow-up; null clears it. }
+        follow_up_note: { type: string, nullable: true, description: Goes with follow_up_at. }
+        follow_up_done: { type: boolean, enum: [true], description: Marks the follow-up done. Not together with follow_up_at. }
+        value_cents: { type: integer, minimum: 0, nullable: true, description: The estimated value in the location's currency; null clears it. }
+        currency: { type: string, description: "Optional check with value_cents: must be the location's currency." }
+        campaign_id: { type: string, format: uuid, nullable: true, description: "One of the business's campaigns. The campaign belongs to the customer, so it shows on all their leads." }
+        custom_campaign: { type: string, nullable: true, description: A campaign name that is not one of the business's campaigns. }
+
+    LeadNote:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        lead_id: { type: string, format: uuid }
+        note: { type: string }
+        author_name: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
     WebhookEndpoint:
       type: object
       properties:
@@ -2347,4 +2804,19 @@ components:
             currency: { type: string, example: "USD", description: "Payment events only. Uppercase ISO 4217 code of `amount_cents` and `tip_cents`: the order's currency, else the location's. Never assume USD; a Mexican location is MXN." }
             method: { type: string, nullable: true, description: "Payment events only. How it was paid (card, cash, ...)." }
             is_new_money: { type: boolean, nullable: true, description: "payment.received only. false when the payment spent a gift card, package credit, store credit, membership or project credit (no new money came in: it was counted when that was bought). Use true events for revenue." }
+            lead:
+              type: object
+              description: >
+                Lead events only (`lead.created`: a lead came in or was added; `lead.stage_changed`:
+                its status changed, by the system, a person or an API key). `contact` above is the
+                lead's person and `location_id` its location.
+              properties:
+                id: { type: string, format: uuid, description: "The lead id (`GET /leads/{id}`)." }
+                status: { type: string, nullable: true, example: warm, description: The status key it has now. }
+                status_name: { type: string, nullable: true, example: Warm Lead }
+                state: { type: string, nullable: true, enum: [open, won, lost] }
+                previous_status: { type: string, nullable: true, description: "`lead.stage_changed` only: the status key it left." }
+                previous_status_name: { type: string, nullable: true }
+                source: { type: string, nullable: true, description: "`lead.created` only: how it came in (inbound_sms, inbound_call, webchat, website, api, ...)." }
+                channel: { type: string, nullable: true, description: The channel that caused it, when a message or call did. }
             merchant: { type: string, format: uuid, description: "Payment events only, and only when the payment belongs to a booth renter (an independent stylist who rents a chair or room at the business and takes their own payments): that person's staff id (the same id as `technician_id`). Absent means the payment belongs to the business itself. Use it to keep a renter's takings out of the business's own revenue." }

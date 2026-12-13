@@ -69,6 +69,7 @@ the account owner to mint a key with exactly the scopes your integration needs.
 | Webhooks | `read:webhooks (read), write:webhooks (create/delete/rotate secret)` |
 | Reviews | `read:reviews` |
 | Reward Points | `read:loyalty` |
+| Leads | `read:leads (read), write:leads (add/update/notes)` |
 
 ## Conventions
 
@@ -123,6 +124,12 @@ interactive playground at https://developers.bookingpro.ai.
 | GET | `/waitlist` | List waitlist entries |
 | POST | `/waitlist` | Add a customer to the waitlist |
 | POST | `/waitlist/{id}/cancel` | Take a customer off the waitlist |
+| GET | `/lead-statuses` | List lead statuses |
+| GET | `/leads` | List leads |
+| POST | `/leads` | Add a lead |
+| GET | `/leads/{id}` | Retrieve a lead |
+| PATCH | `/leads/{id}` | Update a lead |
+| POST | `/leads/{id}/notes` | Add a note to a lead |
 | GET | `/webhooks` | List webhook endpoints |
 | POST | `/webhooks` | Register a webhook endpoint |
 | GET | `/webhooks/{id}` | Get a webhook endpoint |

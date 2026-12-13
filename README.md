@@ -69,6 +69,8 @@ A request that needs a scope the key does not have returns `403 insufficient_sco
 | `write:webhooks` | Register and delete webhook endpoints, rotate their signing secret |
 | `read:reviews` | Read published reviews |
 | `read:loyalty` | Read reward points |
+| `read:leads` | Read leads (the Growth list) and each location's lead statuses |
+| `write:leads` | Add leads, change their status (never Booked or Purchased), owner, follow-up, value and campaign, and add notes |
 <!-- generated:scopes:end -->
 
 ## Quickstart
@@ -156,6 +158,12 @@ Every endpoint in `v1`, derived from [`openapi.yaml`](./openapi.yaml):
 | GET | `/waitlist` | List waitlist entries |
 | POST | `/waitlist` | Add a customer to the waitlist |
 | POST | `/waitlist/{id}/cancel` | Take a customer off the waitlist |
+| GET | `/lead-statuses` | List lead statuses |
+| GET | `/leads` | List leads |
+| POST | `/leads` | Add a lead |
+| GET | `/leads/{id}` | Retrieve a lead |
+| PATCH | `/leads/{id}` | Update a lead |
+| POST | `/leads/{id}/notes` | Add a note to a lead |
 | GET | `/webhooks` | List webhook endpoints |
 | POST | `/webhooks` | Register a webhook endpoint |
 | GET | `/webhooks/{id}` | Get a webhook endpoint |
