@@ -1572,7 +1572,11 @@ paths:
         `PATCH /leads/{id}` to change it) or `kept` (200, they already became a
         customer there, or texted STOP: the lead is returned unchanged, because what
         really happened wins). The other fields (owner, follow-up, value, campaign,
-        note) apply to a created or reopened lead only.
+        note) apply to a created or reopened lead only; with `existing` or `kept` the
+        answer lists the ones you sent in `ignored_fields`. A refused request saves
+        nothing, not even the person. When the phone or email matched someone the
+        business already has and the key lacks `read:contacts`, `contact` holds only
+        their `id`; without `read:leads`, an existing lead comes back with only its id, location, contact, status and dates (no timeline, notes, messages, owner or value).
 
 
         A new or reopened lead fires the `lead.created` / `lead.stage_changed`
@@ -2271,6 +2275,16 @@ components:
         rebook_after_weeks: { type: integer, nullable: true, minimum: 1, maximum: 104, example: 5, description: "How often clients usually come back for this service, in weeks, as the business set it (for example a laser treatment every 5 weeks). Use it to remind a client when their next visit is due. Null when the business has not set it." }
         price_cents: { type: integer, nullable: true, description: "This location's price in minor units (cents) of `currency`. Null when the price is set at checkout." }
         currency: { type: string, example: "USD", description: "Uppercase ISO 4217 code of the currency every `_cents` field on this object is in (minor units, 2 decimals). Each location has its own currency, so check it rather than assuming USD; a Mexican location is MXN." }
+        suggested_addons:
+          type: array
+          description: "What this location suggests adding to this service (shown when a client books it online, at the desk and at checkout), in the business's order. Empty when it suggests nothing."
+          items:
+            type: object
+            properties:
+              type: { type: string, enum: [service, product] }
+              id: { type: string, format: uuid, description: "The suggested service's or product's id." }
+              name: { type: string, nullable: true }
+              special_price_cents: { type: integer, nullable: true, description: "The price when added this way, in minor units of `currency`. Null = its normal price." }
 
     Product:
       type: object
@@ -2676,6 +2690,11 @@ components:
           properties:
             result: { type: string, enum: [created, reopened, existing, kept] }
             previous_status: { type: string, description: "`reopened` only: the status it came back from." }
+            ignored_fields:
+              type: array
+              items: { type: string }
+              description: "`existing` / `kept` only: the fields you sent that were not applied (the lead is returned unchanged). Use `PATCH /leads/{id}` to change it."
+            message: { type: string, description: "With `ignored_fields`: the same in plain words." }
 
     LeadCreate:
       type: object

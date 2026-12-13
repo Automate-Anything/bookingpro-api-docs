@@ -73,6 +73,17 @@ makes a duplicate; `result` tells you what happened:
 | `existing` | 200 | They already have an open lead there. It is returned unchanged; use `PATCH /leads/{id}` to change it. |
 | `kept` | 200 | They already became a customer there, or texted STOP. The lead is returned unchanged: what really happened wins. |
 
+With `existing` or `kept`, anything else you sent (status, owner, follow-up, value,
+campaign, note) was not applied: the answer lists those fields in `ignored_fields`, with a
+`message`. Nothing is saved when the request is refused (a wrong location or status, for
+example): the person is not added either.
+
+When the phone or email matched someone the business already has and your key does not
+have `read:contacts`, `contact` holds only their `id`: adding a lead never shows what the
+business has stored about a person. Without `read:leads`, an existing lead comes back
+with only its `id`, `location_id`, `location_name`, `contact`, `status`, `status_name`, `state`,
+`created_at` and `updated_at` (no timeline, notes, messages, owner or value).
+
 A created or reopened lead fires the `lead.created` / `lead.stage_changed` webhooks and
 the business's own lead automations (a welcome text, for example), the same as a lead
 from any other channel. Send an `Idempotency-Key`, so a retry never adds twice.
