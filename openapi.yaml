@@ -2836,6 +2836,6 @@ components:
                 state: { type: string, nullable: true, enum: [open, won, lost] }
                 previous_status: { type: string, nullable: true, description: "`lead.stage_changed` only: the status key it left." }
                 previous_status_name: { type: string, nullable: true }
-                source: { type: string, nullable: true, description: "`lead.created` only: how it came in (inbound_sms, inbound_call, webchat, website, api, ...)." }
+                source: { type: string, nullable: true, description: "`lead.created` only: how it came in (inbound_sms, inbound_call, webchat, website, api, manual when someone on the team added it by hand, ...). Leads brought in by an import do not send `lead.created`." }
                 channel: { type: string, nullable: true, description: The channel that caused it, when a message or call did. }
             merchant: { type: string, format: uuid, description: "Payment events only, and only when the payment belongs to a booth renter (an independent stylist who rents a chair or room at the business and takes their own payments): that person's staff id (the same id as `technician_id`). Absent means the payment belongs to the business itself. Use it to keep a renter's takings out of the business's own revenue." }
