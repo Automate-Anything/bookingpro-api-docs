@@ -2,6 +2,16 @@
 
 API changes, additions, and deprecations.
 
+## 2026-12-14: Set a service's suggested add-ons
+
+Additive. Set which services and products a location suggests with a service (offered
+when it is booked online, at the front desk and at checkout). See
+[Suggested add-ons](./suggested-addons.md).
+
+- `PUT /services/{id}/suggested-addons` (with `Idempotency-Key`): replaces one location's
+  list, at most 4, all or nothing. `GET /services` already returns `suggested_addons`.
+- New scope: `write:catalog`.
+
 ## 2026-12-10: Leads and lead webhooks
 
 Additive. Read and work the business's leads (the Growth list) from your CRM, ad tool or

@@ -24,6 +24,7 @@ returns `403 insufficient_scope`. Grant only what an integration needs.
 | --- | --- |
 | `read:availability` | Read open slots |
 | `read:catalog` | Read services and locations |
+| `write:catalog` | Set the add-ons each location suggests with a service |
 | `read:contacts` | Read contacts |
 | `write:contacts` | Create and update contacts |
 | `read:bookings` | Read bookings |

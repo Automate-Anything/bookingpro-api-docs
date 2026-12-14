@@ -27,7 +27,7 @@ tags:
   - name: Availability
     description: Open time slots a customer could book.
   - name: Catalog
-    description: The services and locations a company offers.
+    description: The services, products and locations a company offers, and the add-ons each location suggests with a service.
   - name: Contacts
     description: The customer records (CRM) for a company.
   - name: Bookings
@@ -264,6 +264,112 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationError" }
+
+  /services/{id}/suggested-addons:
+    put:
+      operationId: setServiceSuggestedAddons
+      tags: [Catalog]
+      summary: Set a service's suggested add-ons
+      description: >
+        Replaces the list of add-ons one location suggests with this service: the
+        services and products a client is offered next to it when they book it
+        online, in the customer portal, at the front desk and at checkout,
+        optionally at a special add-on price. The same list as Catalog > a service >
+        Suggested add-ons in the dashboard. Send the WHOLE list in the order to show
+        it (at most 4, the most a client is shown); an empty list removes every
+        suggestion. Each location has its own list: pass `location_id`, unless the
+        service belongs to one location or your key has only one. The whole list is
+        saved or nothing is. An add-on service must be an active appointment service
+        offered at that location; an add-on product must be an active retail
+        product sold there. Calling it again with the same list changes nothing,
+        and `Idempotency-Key` replays the first answer. Needs `write:catalog`.
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - name: location_id
+          in: query
+          required: false
+          description: The location whose list to replace. Must be one the key can access. Required when the service is offered at several locations and the key can reach more than one.
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [addons]
+              additionalProperties: false
+              properties:
+                addons:
+                  type: array
+                  maxItems: 4
+                  description: The whole list, in order. Empty = suggest nothing.
+                  items:
+                    type: object
+                    required: [type, id]
+                    additionalProperties: false
+                    properties:
+                      type: { type: string, enum: [service, product] }
+                      id: { type: string, format: uuid, description: "The add-on's id: a service from `GET /services` or a product from `GET /products` at the same location." }
+                      special_price_cents: { type: integer, nullable: true, minimum: 0, description: "The price when added this way, in minor units of the location's `currency`. Omit or null for its normal price." }
+            example:
+              addons:
+                - type: service
+                  id: "6b8f1c2e-4a7d-4e2b-9c1a-2f5d8e7b3a90"
+                  special_price_cents: 1500
+                - type: product
+                  id: "0d4e2a7c-9b1f-4c3e-8a6d-5f2b7c1e9a34"
+      responses:
+        "200":
+          description: The list as it is now saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service_id: { type: string, format: uuid }
+                  location_id: { type: string, format: uuid }
+                  currency: { type: string, example: "USD", description: "The location's currency; every `special_price_cents` is in its minor units." }
+                  suggested_addons:
+                    type: array
+                    description: "The same objects `GET /services` returns in `suggested_addons`, in order."
+                    items:
+                      type: object
+                      properties:
+                        type: { type: string, enum: [service, product] }
+                        id: { type: string, format: uuid }
+                        name: { type: string, nullable: true }
+                        special_price_cents: { type: integer, nullable: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: "`insufficient_scope` (the key lacks `write:catalog`) or `location_out_of_scope` (the location is not one of the key's)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: >
+            Nothing was changed. Codes: `missing_field` (`addons`, or `location_id`
+            when it cannot be told), `unknown_field`, `invalid_field`,
+            `too_many_addons` (more than 4), `duplicate_addon`, `invalid_addon` (the
+            service itself), `addon_not_offered` (the add-on is not offered or sold at
+            that location; `param` names it), `service_not_offered` (the service is not
+            offered at that location).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error:
+                  type: invalid_request
+                  code: addon_not_offered
+                  message: That add-on service is not an active appointment service offered at this location, so it cannot be suggested here.
+                  param: "addons[0].id"
+                  request_id: req_9f2b7c
+        "503":
+          description: "`catalog_read_failed` or `addons_unavailable`: a temporary failure on our side. Nothing was changed; retry with the same `Idempotency-Key`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /products:
     get:
@@ -1901,6 +2007,7 @@ components:
       x-scopes:
         "read:availability": "Read open slots"
         "read:catalog": "Read services and locations"
+        "write:catalog": "Set the add-ons each location suggests with a service"
         "read:contacts": "Read contacts"
         "write:contacts": "Create and update contacts"
         "read:bookings": "Read bookings"

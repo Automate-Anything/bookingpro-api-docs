@@ -57,7 +57,7 @@ the account owner to mint a key with exactly the scopes your integration needs.
 | --- | --- |
 | General | `(any valid key)` |
 | Availability | `read:availability` |
-| Catalog | `read:catalog` |
+| Catalog | `read:catalog (read), write:catalog (suggested add-ons)` |
 | Contacts | `read:contacts (read), write:contacts (create/update)` |
 | Bookings | `read:bookings (read), write:bookings (create/cancel/reschedule)` |
 | Gift Cards | `read:giftcards` |
@@ -93,6 +93,7 @@ interactive playground at https://developers.bookingpro.ai.
 | GET | `/availability` | List open slots |
 | GET | `/services` | List services |
 | GET | `/services/{id}` | Retrieve a service |
+| PUT | `/services/{id}/suggested-addons` | Set a service's suggested add-ons |
 | GET | `/products` | List products |
 | GET | `/products/{id}` | Retrieve a product |
 | GET | `/locations` | List locations |

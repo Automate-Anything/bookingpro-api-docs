@@ -12,7 +12,7 @@ Each key carries a set of scopes chosen when it was minted. A call that needs a 
 | --- | --- |
 | General | `(any valid key)` |
 | Availability | `read:availability` |
-| Catalog | `read:catalog` |
+| Catalog | `read:catalog (read), write:catalog (suggested add-ons)` |
 | Contacts | `read:contacts (read), write:contacts (create/update)` |
 | Bookings | `read:bookings (read), write:bookings (create/cancel/reschedule)` |
 | Gift Cards | `read:giftcards` |
@@ -71,7 +71,7 @@ Success: `200`
 
 ## GET /services
 
-Scope: `read:catalog`
+Scope: `read:catalog (read), write:catalog (suggested add-ons)`
 
 **List services.** The bookable services offered, scoped to the key's locations: every active service assigned to each location and open for online booking, with that location's price and duration. Each location lists its own rows (the same service at two locations is two rows with two ids). The list is complete in one response (not paginated).
 
@@ -84,7 +84,7 @@ Success: `200`
 
 ## GET /services/{id}
 
-Scope: `read:catalog`
+Scope: `read:catalog (read), write:catalog (suggested add-ons)`
 
 **Retrieve a service.** The same object `GET /services` returns. A service that list hides (deleted, inactive, not offered at its location, or closed to online booking) is a `404`.
 
@@ -95,9 +95,28 @@ Success: `200`
 
 ---
 
+## PUT /services/{id}/suggested-addons
+
+Scope: `read:catalog (read), write:catalog (suggested add-ons)`
+
+**Set a service's suggested add-ons.** Replaces the list of add-ons one location suggests with this service: the services and products a client is offered next to it when they book it online, in the customer portal, at the front desk and at checkout, optionally at a special add-on price. The same list as Catalog > a service > Suggested add-ons in the dashboard. Send the WHOLE list in the order to show it (at most 4, the most a client is shown); an empty list removes every suggestion. Each location has its own list: pass `location_id`, unless the service belongs to one location or your key has only one. The whole list is saved or nothing is. An add-on service must be an active appointment service offered at that location; an add-on product must be an active retail product sold there. Calling it again with the same list changes nothing, and `Idempotency-Key` replays the first answer. Needs `write:catalog`.
+
+Parameters:
+- `id` (path) (required)
+- `location_id` (query) - The location whose list to replace. Must be one the key can access. Required when the service is offered at several locations and the key can reach more than one.
+- `Idempotency-Key` (header) - A unique key you generate per logical create. Retrying with the same key returns the original result instead of creating a duplicate.
+
+
+Request body:
+  - `addons`: array (required) - The whole list, in order. Empty = suggest nothing.
+
+Success: `200`
+
+---
+
 ## GET /products
 
-Scope: `read:catalog`
+Scope: `read:catalog (read), write:catalog (suggested add-ons)`
 
 **List products.** The products of each location's online store, scoped to the key's locations: only a location whose online store is switched on, and only the products shoppers can see there, with that location's price and the name shoppers see (the product's online name when the business set one). Each location lists its own rows. The list is complete in one response (not paginated). Orders are placed through the business's own store checkout, not this API.
 
@@ -110,7 +129,7 @@ Success: `200`
 
 ## GET /products/{id}
 
-Scope: `read:catalog`
+Scope: `read:catalog (read), write:catalog (suggested add-ons)`
 
 **Retrieve a product.** The same object `GET /products` returns, from the first of the key's locations whose store sells it (or the `location_id` you pass). A product that list hides (store off, offline, deleted, not stocked at the location) is a `404`.
 
@@ -124,7 +143,7 @@ Success: `200`
 
 ## GET /locations
 
-Scope: `read:catalog`
+Scope: `read:catalog (read), write:catalog (suggested add-ons)`
 
 **List locations.** The locations this key may act on.
 

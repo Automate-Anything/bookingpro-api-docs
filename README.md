@@ -53,6 +53,7 @@ A request that needs a scope the key does not have returns `403 insufficient_sco
 | --- | --- |
 | `read:availability` | Read open slots |
 | `read:catalog` | Read services and locations |
+| `write:catalog` | Set the add-ons each location suggests with a service |
 | `read:contacts` | Read contacts |
 | `write:contacts` | Create and update contacts |
 | `read:bookings` | Read bookings |
@@ -127,6 +128,7 @@ Every endpoint in `v1`, derived from [`openapi.yaml`](./openapi.yaml):
 | GET | `/availability` | List open slots |
 | GET | `/services` | List services |
 | GET | `/services/{id}` | Retrieve a service |
+| PUT | `/services/{id}/suggested-addons` | Set a service's suggested add-ons |
 | GET | `/products` | List products |
 | GET | `/products/{id}` | Retrieve a product |
 | GET | `/locations` | List locations |
