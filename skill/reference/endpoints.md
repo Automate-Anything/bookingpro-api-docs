@@ -240,7 +240,9 @@ How far ahead is the CLIENT's own window: a business can give clients with a tag
 
 Without `technician_id`, at a location where every appointment needs a staff member, the first free staff member who performs the service (in the location's booking priority order) is assigned: the same person `GET /availability` named for that slot. At a location that books onto rooms, the appointment is booked onto a room with no staff member (the service must have a room there, else `422 service_not_bookable`). The start must also sit on the location's online booking times (interval between start times, minimize gaps), the same times `GET /availability` lists.
 
-A customer with Can't book online on (`online_booking_blocked` on the contact) is refused with `400 contact_blocked_online`: the business books them itself.
+A customer with Can't book online on (`online_booking_blocked` on the contact) is refused with `422 contact_blocked_online`: the business books them itself.
+
+Card on file: by default this endpoint does not apply the business's "Require a card on file to book online" rule, because the key is trusted like the business's own team. Our team can turn it on for a business whose outside AI or bot books for its clients. Then a client who must have a card and has none saved is not booked: you get `200` (not `201`) with `status: "card_required"`, `booked: false`, `message`, `add_card_url` (a secure page where the client saves their card; it is saved, not charged; the link lasts 7 days, `add_card_url_expires_at`) and `contact_id` (the client's record, created if new). It is a normal answer, not an error, so an AI agent's tool passes it on. The time is not held. Send the client that link, and once they have saved the card, send the same booking again (the same Idempotency-Key is fine: this answer is not replayed): it goes through. When the request has no phone or email to find the client by, `add_card_url` is null.
 
 Booking requests: a location can approve online bookings before they are confirmed (Booking rules > Approve online bookings, for every booking or only for chosen services). There, a booking made through the API is a REQUEST, exactly like one made on the booking page: it is created with `approval_status: "pending"`, it holds the time, the business is notified to approve or decline it, and the customer is sent nothing yet (no confirmation, no reminders). When the business approves it, `approval_status` becomes `approved` and the customer gets the normal confirmation; declined, or not answered before its start time, it becomes `declined` / `expired` and is cancelled. Tell your user it is a request the business will confirm, never that it is booked. Read `GET /bookings/{id}` (or listen for the booking webhooks) to follow it. At every other location `approval_status` is null and nothing changes. `503 approval_policy_unavailable` = the setting could not be read; nothing was booked, retry shortly.
 
@@ -253,6 +255,8 @@ Parameters:
 Request body:BookingCreate
 
 Success: `201`
+
+Also `200`: Not booked, a card on file is needed first (only for a business our team turned this on for). Send the client add_card_url, then send the same booking again.
 
 ---
 
@@ -662,7 +666,9 @@ Parameters:
 
 Request body:LeadCreate
 
-Success: `200`
+Success: `201`
+
+Also `200`: `existing` or `kept`: the person already had a lead there; it is returned unchanged.
 
 ---
 

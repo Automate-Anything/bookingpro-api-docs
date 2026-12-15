@@ -639,7 +639,22 @@ paths:
 
 
         A customer with Can't book online on (`online_booking_blocked` on the contact)
-        is refused with `400 contact_blocked_online`: the business books them itself.
+        is refused with `422 contact_blocked_online`: the business books them itself.
+
+
+        Card on file: by default this endpoint does not apply the business's
+        "Require a card on file to book online" rule, because the key is trusted like the
+        business's own team. Our team can turn it on for a business whose outside AI or
+        bot books for its clients. Then a client who must have a card and has none saved
+        is not booked: you get `200` (not `201`) with `status: "card_required"`,
+        `booked: false`, `message`, `add_card_url` (a secure page where the client saves
+        their card; it is saved, not charged; the link lasts 7 days,
+        `add_card_url_expires_at`) and `contact_id` (the client's record, created if new).
+        It is a normal answer, not an error, so an AI agent's tool passes it on. The time
+        is not held. Send the client that link, and once they have saved the card, send
+        the same booking again (the same Idempotency-Key is fine: this answer is not
+        replayed): it goes through. When the request has no phone or email to find the
+        client by, `add_card_url` is null.
 
 
         Booking requests: a location can approve online bookings before they are
@@ -668,6 +683,20 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/BookingCreate" }
       responses:
+        "200":
+          description: Not booked, a card on file is needed first (only for a business our team turned this on for). Send the client add_card_url, then send the same booking again.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, booked, message, add_card_url, add_card_url_expires_at, contact_id]
+                properties:
+                  status: { type: string, enum: [card_required] }
+                  booked: { type: boolean, enum: [false] }
+                  message: { type: string }
+                  add_card_url: { type: [string, "null"], format: uri }
+                  add_card_url_expires_at: { type: [string, "null"], format: date-time }
+                  contact_id: { type: [string, "null"], format: uuid }
         "201":
           description: The created booking.
           content:
@@ -2418,7 +2447,7 @@ components:
         phone: { type: string, nullable: true, description: E.164. }
         email: { type: string, nullable: true }
         created_at: { type: string, format: date-time }
-        online_booking_blocked: { type: boolean, description: "Can't book online. When true the customer cannot book themselves (booking page, customer portal, AI assistant, or POST /bookings, which answers 400 contact_blocked_online); the business's team can still book them." }
+        online_booking_blocked: { type: boolean, description: "Can't book online. When true the customer cannot book themselves (booking page, customer portal, AI assistant, or POST /bookings, which answers 422 contact_blocked_online); the business's team can still book them." }
 
     ContactCreate:
       type: object
